@@ -3,6 +3,7 @@
   "private": true,
   "scripts": {
     "prepare:dev": "node scripts/prepare-dev.mjs",
+    "check:zed-rust": "bash scripts/check-zed-rust.sh",
     "build:wasm": "bash scripts/build-wasm.sh",
     "prepare": "npm run prepare:dev"
   }

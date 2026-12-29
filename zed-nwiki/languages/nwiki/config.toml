@@ -6,7 +6,8 @@ documentation_comment = { start = "///", prefix = "/// ", end = "", tab_size = 0
 tab_size = 2
 hard_tabs = false
 autoclose_before = ";:.,=}])>"
-increase_indent_pattern = "(^.*\\{\\s*$)|(^.*<([A-Za-z_][\\w-]*)(?![^>]*\\/>)[^>]*>\\s*$)"
+# Zed regex: no look-around — self-closing `/>` lines must not increase indent.
+increase_indent_pattern = "(^.*\\{\\s*$)|(^.*<[A-Za-z_][\\w-]*([^>]*[^/>\\s])?\\s*>\\s*$)"
 decrease_indent_pattern = "^\\s*(\\}|</)"
 wrap_characters = { start_prefix = "<", start_suffix = ">", end_prefix = "</", end_suffix = ">" }
 
@@ -21,12 +22,6 @@ brackets = [
 ]
 
 completion_query_characters = ["<", "/", "=", ".", '"', "'", " "]
-
-[jsx_tag_auto_close]
-open_tag_node_name = "self_closing_element"
-close_tag_node_name = "element"
-jsx_element_node_name = "element"
-tag_name_node_name = "tag_name"
 
 [overrides.element]
 line_comments = { remove = true }
