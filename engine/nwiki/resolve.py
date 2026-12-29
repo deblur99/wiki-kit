@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import re
 from copy import deepcopy
 from pathlib import Path
 from typing import Any
@@ -15,6 +16,7 @@ from .ast import (
     InterpPart,
     InterpString,
     MemberAccess,
+    PathBind,
     PropDecl,
 )
 from .data_load import (
@@ -26,6 +28,8 @@ from .data_load import (
 )
 from .errors import NwikiError
 from .parser import parse_file
+from .type_check import validate_against_decl
+from .types_load import attach_resolved_types
 
 
 def default_search_dirs(entry: Path) -> list[Path]:
@@ -53,6 +57,28 @@ def default_search_dirs(entry: Path) -> list[Path]:
             seen.add(rp)
             out.append(d)
     return out
+
+
+def _component_import_index(entry: Path, name: str) -> int | None:
+    """Source index of `import Name from` in the entry file (for child parse errors)."""
+    try:
+        from .parser import strip_comments
+
+        text = entry.read_text(encoding="utf-8")
+    except OSError:
+        return None
+    cleaned = strip_comments(text)
+    m = re.search(rf"\bimport\s+{re.escape(name)}\s+from\b", cleaned)
+    return m.start() if m else None
+
+
+def _parse_component_file(path: Path, *, entry: Path, bind: str) -> Document:
+    try:
+        return parse_file(str(path))
+    except NwikiError as e:
+        site = _component_import_index(entry, bind)
+        msg = f"{path.name}: {_bare_message(e)}"
+        raise NwikiError(msg, index=site if site is not None else e.index) from e
 
 
 def resolve_imports(
@@ -84,33 +110,51 @@ def resolve_imports(
         asset_bindings=dict(assets),
         document_name=doc.document_name,
         prop_decls=dict(doc.prop_decls),
+        type_decls=dict(doc.type_decls),
         stub_data=dict(doc.stub_data),
     )
 
     imports = component_import_names(doc)
     loaded: dict[str, Document] = {}
 
-    def load_component(name: str, stmt: CallStmt) -> Document:
+    def load_component(
+        name: str,
+        stmt: CallStmt,
+        *,
+        from_entry: Path | None = None,
+    ) -> Document:
         if name in loaded:
             return loaded[name]
+        use_entry = from_entry or entry
+        use_dirs = default_search_dirs(use_entry) if from_entry else dirs
         arg = stmt.args[0] if stmt.args else None
         if isinstance(arg, str) and is_nwiki_import_arg(arg):
-            path = resolve_json_path(arg, entry=entry)
+            path = resolve_json_path(arg, entry=use_entry)
             if not path.is_file():
                 raise NwikiError(
                     f"cannot resolve import {name} from {arg!r} "
-                    f"(resolved {path}; relative to {entry.parent})"
+                    f"(resolved {path}; relative to {use_entry.parent})"
                 )
-            comp = parse_file(str(path))
+            comp = _parse_component_file(path, entry=use_entry, bind=name)
+            attach_resolved_types(comp)
             comp = resolve_asset_imports(comp)
-            loaded[name] = resolve_json_imports(comp)
+            comp = resolve_json_imports(comp)
+            sub_entry = Path(comp.path) if comp.path else use_entry
+            for sub_name, sub_stmt in component_import_names(comp).items():
+                load_component(sub_name, sub_stmt, from_entry=sub_entry)
+            loaded[name] = comp
             return loaded[name]
-        for d in dirs:
+        for d in use_dirs:
             candidate = d / f"{name}.nwiki"
             if candidate.is_file():
-                comp = parse_file(str(candidate))
+                comp = _parse_component_file(candidate, entry=use_entry, bind=name)
+                attach_resolved_types(comp)
                 comp = resolve_asset_imports(comp)
-                loaded[name] = resolve_json_imports(comp)
+                comp = resolve_json_imports(comp)
+                sub_entry = Path(comp.path) if comp.path else use_entry
+                for sub_name, sub_stmt in component_import_names(comp).items():
+                    load_component(sub_name, sub_stmt, from_entry=sub_entry)
+                loaded[name] = comp
                 return loaded[name]
         raise NwikiError(f"cannot resolve import({name})")
 
@@ -130,10 +174,11 @@ def resolve_imports(
     page_props: dict[str, Any] = {}
     for name, decl in out.prop_decls.items():
         if name in stub:
+            _validate_prop_value(decl, stub[name], path=f"stub.{name}")
             page_props[name] = stub[name]
         elif decl.kind == "list":
             page_props[name] = []
-        elif decl.kind == "map":
+        elif decl.kind == "object":
             page_props[name] = {}
         else:
             page_props[name] = ""
@@ -290,6 +335,18 @@ def _resolve_nodes(
     components = components or {}
     result: list[Element] = []
     for el in nodes:
+        if el.name == "IfLet":
+            result.extend(
+                _expand_if_let(
+                    el,
+                    props,
+                    data_namespaces,
+                    asset_bindings,
+                    locals_,
+                    components,
+                )
+            )
+            continue
         if el.name == "ForEach":
             result.extend(
                 _expand_foreach(
@@ -314,6 +371,11 @@ def _resolve_nodes(
                 )
             )
             continue
+        # path? → omit whole element when any omit-bind is missing
+        if _should_omit_element(
+            el, props, data_namespaces, asset_bindings, locals_
+        ):
+            continue
         for k, v in list(el.attrs.items()):
             el.attrs[k] = _subst_value(
                 v, props, data_namespaces, asset_bindings, locals_
@@ -328,6 +390,104 @@ def _resolve_nodes(
         )
         result.append(el)
     return result
+
+
+def _path_value(
+    parts: list[str],
+    props: dict[str, Any],
+    data_namespaces: dict,
+    asset_bindings: dict[str, str],
+    locals_: dict[str, Any],
+) -> Any | None:
+    """Resolve path; return None if missing/empty string."""
+    try:
+        got = _subst_expr(
+            MemberAccess(parts=parts),
+            props,
+            data_namespaces,
+            asset_bindings,
+            locals_,
+        )
+    except NwikiError:
+        return None
+    if got is None or got == "":
+        return None
+    return got
+
+
+def _if_let_takes_then_branch(got: Any) -> bool:
+    """Truthy for if let; bool False is treated as absent."""
+    if got is None:
+        return False
+    if isinstance(got, bool):
+        return got
+    if got == "":
+        return False
+    return True
+
+
+def _should_omit_element(
+    el: Element,
+    props: dict[str, Any],
+    data_namespaces: dict,
+    asset_bindings: dict[str, str],
+    locals_: dict[str, Any],
+) -> bool:
+    for v in el.attrs.values():
+        if isinstance(v, PathBind) and v.omit_if_missing:
+            if _path_value(
+                v.parts, props, data_namespaces, asset_bindings, locals_
+            ) is None:
+                return True
+    return False
+
+
+def _expand_if_let(
+    el: Element,
+    props: dict[str, Any],
+    data_namespaces: dict,
+    asset_bindings: dict[str, str],
+    locals_: dict[str, Any],
+    components: dict[str, Document],
+) -> list[Element]:
+    bind = el.attrs.get("bind")
+    raw = el.attrs.get("value")
+    if not isinstance(bind, str) or not bind:
+        raise NwikiError("IfLet requires bind=", index=el.tag_start)
+    if isinstance(raw, PathBind):
+        parts = raw.parts
+    elif isinstance(raw, MemberAccess):
+        parts = raw.parts
+    else:
+        raise NwikiError(
+            "if let value must be a path",
+            index=el.tag_start,
+        )
+    then_kids = [c for c in el.children if c.name != "Else"]
+    else_el = next((c for c in el.children if c.name == "Else"), None)
+    got = _path_value(
+        parts, props, data_namespaces, asset_bindings, locals_
+    )
+    if _if_let_takes_then_branch(got):
+        scope = {**locals_, bind: got}
+        return _resolve_nodes(
+            deepcopy(then_kids),
+            props,
+            data_namespaces,
+            asset_bindings,
+            scope,
+            components=components,
+        )
+    if else_el is None:
+        return []
+    return _resolve_nodes(
+        deepcopy(else_el.children),
+        props,
+        data_namespaces,
+        asset_bindings,
+        locals_,
+        components=components,
+    )
 
 
 def _bind_component_props(
@@ -362,16 +522,6 @@ def _bind_component_props(
         if name not in props:
             continue
         val = props[name]
-        if decl.kind == "list" and not isinstance(val, list):
-            raise NwikiError(
-                f"prop {name!r} expected list, got {type(val).__name__}",
-                index=el.tag_start,
-            )
-        if decl.kind == "map" and not isinstance(val, dict):
-            raise NwikiError(
-                f"prop {name!r} expected map, got {type(val).__name__}",
-                index=el.tag_start,
-            )
         if decl.kind == "string" and not isinstance(val, str):
             # Allow HexColor CallExpr → wiki string for paint props
             from .ast import CallExpr as CE
@@ -379,12 +529,17 @@ def _bind_component_props(
 
             if isinstance(val, CE) and val.name == "HexColor":
                 props[name] = paint_to_wiki(val)
-            else:
-                raise NwikiError(
-                    f"prop {name!r} expected string, got {type(val).__name__}",
-                    index=el.tag_start,
-                )
+                continue
+        try:
+            _validate_prop_value(decl, props[name], path=name)
+        except NwikiError as e:
+            raise NwikiError(str(e), index=el.tag_start) from e
     return props
+
+
+def _validate_prop_value(decl: PropDecl, val: Any, *, path: str) -> None:
+    """Check value against resolved PropDecl (string / list / object)."""
+    validate_against_decl(decl, val, path=path)
 
 
 def _attr_to_prop_value(
@@ -394,6 +549,10 @@ def _attr_to_prop_value(
     asset_bindings: dict[str, str],
     locals_: dict[str, Any],
 ) -> Any:
+    if isinstance(val, PathBind):
+        return _subst_value(
+            val, props, data_namespaces, asset_bindings, locals_
+        )
     if isinstance(val, (MemberAccess, EnumRef)):
         return _subst_expr(
             val, props, data_namespaces, asset_bindings, locals_
@@ -439,7 +598,8 @@ def _stamp_diag_site(elements: list[Element], site: int) -> None:
 
 
 def resolve_document(doc: Document) -> Document:
-    """Asset + JSON imports then component imports + substitution."""
+    """Types + asset + JSON imports then component imports + substitution."""
+    attach_resolved_types(doc)
     doc = resolve_asset_imports(doc)
     doc = resolve_json_imports(doc)
     return resolve_imports(doc)
@@ -505,6 +665,19 @@ def _subst_value(
         if parts and all(p.kind == "literal" for p in parts):
             return "".join(p.value for p in parts)
         return InterpString(parts=parts)
+    if isinstance(val, PathBind):
+        got = _path_value(
+            val.parts, props, data_namespaces, asset_bindings, locals_
+        )
+        if got is not None:
+            return got
+        if val.default is not None:
+            return val.default
+        if val.omit_if_missing:
+            return ""
+        raise NwikiError(
+            f"missing value for path {'.'.join(val.parts)}"
+        )
     if isinstance(val, (MemberAccess, EnumRef)):
         return _subst_expr(
             val, props, data_namespaces, asset_bindings, locals_

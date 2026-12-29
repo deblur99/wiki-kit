@@ -24,6 +24,10 @@
     ["\"", "\""],
     ["'", "'"]
   ],
+  "indentationRules": {
+    "increaseIndentPattern": "(^.*\\{\\s*$)|(^.*<([A-Za-z_][\\w-]*)(?![^>]*\\/>)[^>]*>\\s*$)",
+    "decreaseIndentPattern": "^\\s*(\\}|</)"
+  },
   "onEnterRules": [
     {
       "beforeText": "^\\s*///[^/].*$",

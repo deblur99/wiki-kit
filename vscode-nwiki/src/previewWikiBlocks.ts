@@ -228,8 +228,8 @@ function wikiColorSpan(colorToken: string, body: string): string {
     const dark = parts[1];
     // CSS vars only — inline `color:` would beat data-theme rules.
     return (
-      `<span class="wiki-color" data-dark` +
-      ` style="--wiki-color-light:${escapeAttr(light)};--wiki-color-dark:${escapeAttr(dark)}">` +
+      `<span class="wiki-color wiki-dual-fg" data-dark` +
+      ` style="color:${escapeAttr(light)};--wiki-dual-fg-light:${escapeAttr(light)};--wiki-dual-fg-dark:${escapeAttr(dark)}">` +
       `${body}</span>`
     );
   }

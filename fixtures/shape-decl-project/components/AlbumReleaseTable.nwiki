@@ -1,0 +1,7 @@
+props {
+  album: AlbumRelease,
+}
+
+<template>
+  <Text>{stub.album.title}</Text>
+</template>

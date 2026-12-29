@@ -47,13 +47,12 @@ assert.match(cardHtml, /<a href="#">/);
 assert.match(cardHtml, /class="footnote"/);
 assert.doesNotMatch(cardHtml, /\[\[/);
 
-// Dual theme text: CSS vars only (no inline color that blocks dark theme)
+// Dual theme text: light color + dual-fg CSS vars
 const dual = convertWikiBlocks("{{{#222,#ddd 번호}}}");
 assert.match(
   dual,
-  /class="wiki-color" data-dark style="--wiki-color-light:#222;--wiki-color-dark:#ddd"/
+  /class="wiki-color wiki-dual-fg" data-dark style="color:#222;--wiki-dual-fg-light:#222;--wiki-dual-fg-dark:#ddd"/
 );
-assert.doesNotMatch(dual, /style="color:#222;/);
 assert.match(dual, /번호/);
 
 // Text bgColor dual → data-bg-* + concrete background-color (setTheme / first paint)
@@ -67,6 +66,6 @@ assert.match(bg, /data-bg-light="#87ceeb"/);
 assert.match(bg, /data-bg-dark="#144e69"/);
 assert.match(bg, /background-color: #87ceeb/);
 assert.doesNotMatch(bg, /light-dark\(/);
-assert.match(bg, /wiki-color" data-dark/);
+assert.match(bg, /wiki-dual-fg" data-dark/);
 
 console.log("test-preview-wiki-blocks: ok");

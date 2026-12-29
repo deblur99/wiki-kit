@@ -1,0 +1,9 @@
+{
+  "name": "zed-nwiki-dev",
+  "private": true,
+  "scripts": {
+    "prepare:dev": "node scripts/prepare-dev.mjs",
+    "build:wasm": "bash scripts/build-wasm.sh",
+    "prepare": "npm run prepare:dev"
+  }
+}

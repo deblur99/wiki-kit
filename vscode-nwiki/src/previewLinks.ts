@@ -4,6 +4,7 @@
  */
 
 import { wikiFileImgHtml } from "./previewImages";
+import { replaceFootnotes } from "./previewFootnotes";
 
 export type EscapeFn = (s: string) => string;
 
@@ -136,9 +137,7 @@ function renderOneLink(
       escapeAttr
     );
     // Footnotes often sit in link labels from nwiki Comment siblings
-    labelHtml = labelHtml.replace(/\[\*\s*([^\]]*)\]/g, (_m, note) => {
-      return `<span class="footnote" title="${escapeAttr(note)}">[*]</span>`;
-    });
+    labelHtml = replaceFootnotes(labelHtml, escapeAttr);
   } else {
     labelHtml = escapeHtml(href || "");
   }

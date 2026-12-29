@@ -117,4 +117,36 @@ assert.equal(
 `
 );
 
+const propsIn = `props {
+a: string,
+b: string?
+}
+`;
+const propsOut = formatNwiki(propsIn);
+assert.equal(
+  propsOut.replace(/\n+$/, "\n"),
+  `props {
+  a: string,
+  b: string?,
+}
+`
+);
+
+const ifLetIn = `<template>
+if let _ = props.album.hasVinyl {
+<Comment text="바이닐" />
+}
+</template>
+`;
+const ifLetOut = formatNwiki(ifLetIn).replace(/\n+$/, "\n");
+assert.equal(
+  ifLetOut,
+  `<template>
+  if let _ = props.album.hasVinyl {
+    <Comment text="바이닐" />
+  }
+</template>
+`
+);
+
 console.log("format fixtures ok");

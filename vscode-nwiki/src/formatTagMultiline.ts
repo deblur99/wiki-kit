@@ -42,9 +42,32 @@ export async function formatTagMultilineAtCursor(
 }
 
 function leadingIndent(doc: vscode.TextDocument, start: number): string {
-  const line = doc.lineAt(doc.positionAt(start).line).text;
+  return leadingIndentInText(doc.getText(), start);
+}
+
+/** Leading spaces/tabs on the line containing `start`. */
+export function leadingIndentInText(text: string, start: number): string {
+  const lineStart = text.lastIndexOf("\n", Math.max(0, start - 1)) + 1;
+  const lineEnd = text.indexOf("\n", start);
+  const line = text.slice(lineStart, lineEnd < 0 ? text.length : lineEnd);
   const m = /^[ \t]*/.exec(line);
   return m?.[0] ?? "";
+}
+
+/** Pure tag multiline toggle at byte offset (for LSP / tests). */
+export function formatTagMultilineAtOffset(
+  text: string,
+  offset: number
+): { start: number; end: number; newText: string } | undefined {
+  const span = findEnclosingTag(text, offset);
+  if (!span) return undefined;
+  const original = text.slice(span.start, span.end);
+  const baseIndent = leadingIndentInText(text, span.start);
+  const next = isMultilineTag(original)
+    ? collapseTag(original)
+    : expandTag(original, baseIndent);
+  if (next === original) return undefined;
+  return { start: span.start, end: span.end, newText: next };
 }
 
 function isMultilineTag(tag: string): boolean {

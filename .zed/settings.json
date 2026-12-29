@@ -1,0 +1,23 @@
+{
+  "languages": {
+    "nwiki": {
+      "format_on_save": "on",
+      "formatter": "language_server",
+      "language_servers": ["nwiki-lsp", "..."],
+      "semantic_tokens": "combined",
+      "tab_size": 2
+    }
+  },
+  "lsp": {
+    "nwiki-lsp": {
+      "settings": {
+        "pythonPath": "python3",
+        "buildOnSave": true,
+        "openOutputAfterBuild": false
+      }
+    }
+  },
+  "file_types": {
+    "nwiki": ["nwiki"]
+  }
+}

@@ -20,9 +20,6 @@ export type JsonTokenDisplay = string;
 export type JsonNamespaceMap = Map<string, Record<string, JsonTokenDisplay>>;
 
 const HEX_RE = /^#?[0-9a-fA-F]{3}([0-9a-fA-F]{3})?$/;
-/** Match engine `data_load._COLLECTION_MAX_DEPTH` (album trackInfo shapes). */
-const COLLECTION_MAX_DEPTH = 5;
-
 function isHexColorString(s: string): boolean {
   return HEX_RE.test(s.trim());
 }
@@ -74,25 +71,22 @@ export function validateDesignEntry(
   };
 }
 
-/** Info / data JSON: string | list | object (depth ≤ 5). */
+/** Info / data JSON: string | bool | list | object — matches engine `data_load`. */
 export function validateCollectionEntry(
   key: string,
   v: unknown,
   depth = 0
 ): { ok: true; display: string } | { ok: false; message: string } {
-  if (depth > COLLECTION_MAX_DEPTH) {
-    return {
-      ok: false,
-      message: `value for "${key}" nesting deeper than ${COLLECTION_MAX_DEPTH}`,
-    };
-  }
   if (typeof v === "string") {
     return { ok: true, display: v };
+  }
+  if (typeof v === "boolean") {
+    return { ok: true, display: String(v) };
   }
   if (Array.isArray(v)) {
     for (let i = 0; i < v.length; i++) {
       const item = v[i];
-      if (typeof item === "string") continue;
+      if (typeof item === "string" || typeof item === "boolean") continue;
       if (item && typeof item === "object") {
         const r = validateCollectionEntry(`${key}[${i}]`, item, depth + 1);
         if (!r.ok) return r;
@@ -100,7 +94,7 @@ export function validateCollectionEntry(
       }
       return {
         ok: false,
-        message: `value for "${key}[${i}]" must be string, list, or object`,
+        message: `value for "${key}[${i}]" must be string, bool, list, or object`,
       };
     }
     return { ok: true, display: `list(${v.length})` };
@@ -115,7 +109,7 @@ export function validateCollectionEntry(
   }
   return {
     ok: false,
-    message: `value for "${key}" must be string, list, or object`,
+    message: `value for "${key}" must be string, bool, list, or object`,
   };
 }
 

@@ -6,6 +6,7 @@ import { fileURLToPath } from "node:url";
 import {
   buildPreviewImageSrcs,
   collectLocalImageFiles,
+  normalizeImageBasename,
   wikiFileImgHtml,
   wikiOptToCssLength,
 } from "../out/previewImages.js";
@@ -57,6 +58,19 @@ const img = wikiFileImgHtml("logo.png", "width=100%&height=28", srcs, esc, escA)
 assert.match(img, /<img class="wiki-file" src="data:image\/png;base64,/);
 assert.match(img, /style="width:100%;height:28px"/);
 assert.doesNotMatch(img, /\[파일:/);
+
+// macOS stores Hangul filenames as NFD; wiki markup uses NFC.
+const nfdName = "logo.png".normalize("NFD");
+const nfdLogo = path.join(assets, nfdName);
+fs.copyFileSync(localLogo, nfdLogo);
+const nfcLookup = new Map([
+  [normalizeImageBasename("logo.png"), "data:image/png;base64,xx"],
+]);
+assert.ok(
+  wikiFileImgHtml("logo.png", undefined, nfcLookup, esc, escA).includes(
+    'src="data:image/png;base64,xx"'
+  )
+);
 
 fs.rmSync(tmp, { recursive: true, force: true });
 console.log("test-preview-images: ok");

@@ -18,6 +18,11 @@ const ASSET_EXTS = new Set([
 const IMPORT_ASSET_RE =
   /\bimport\s+[A-Za-z_][\w]*\s+from\s+(?:"([^"]+)"|'([^']+)')/gi;
 
+/** Basename keys for wiki `파일:` lookup (macOS disk names are often NFD). */
+export function normalizeImageBasename(name: string): string {
+  return name.trim().normalize("NFC");
+}
+
 const MIME: Record<string, string> = {
   ".png": "image/png",
   ".jpg": "image/jpeg",
@@ -49,7 +54,7 @@ export function collectLocalImageFiles(nwikiFilePath: string): Map<string, strin
     if (!rel || !isAssetPath(rel)) continue;
     const resolved = path.isAbsolute(rel) ? rel : path.resolve(baseDir, rel);
     if (!fs.existsSync(resolved) || !fs.statSync(resolved).isFile()) continue;
-    out.set(path.basename(resolved), resolved);
+    out.set(normalizeImageBasename(path.basename(resolved)), resolved);
   }
 
   const dirs = [
@@ -73,7 +78,7 @@ export function collectLocalImageFiles(nwikiFilePath: string): Map<string, strin
       } catch {
         continue;
       }
-      out.set(name, full);
+      out.set(normalizeImageBasename(name), full);
     }
   }
   return out;
@@ -119,7 +124,7 @@ export function wikiFileImgHtml(
   escapeHtml: (s: string) => string,
   escapeAttr: (s: string) => string
 ): string {
-  const name = fileName.trim();
+  const name = normalizeImageBasename(fileName);
   const src = srcByBasename?.get(name);
   if (!src) {
     // No `]` — avoids breaking naive [[doc|label]] regexes if any remain.

@@ -1,0 +1,12 @@
+**/outputs/
+**/__pycache__/
+**/*.pyc
+.DS_Store
+**/node_modules/
+vscode-nwiki/out/
+*.tsbuildinfo
+**/.dev/
+**/target/
+**/runtime/
+.nwiki-lsp/
+**/*.tsbuildinfo

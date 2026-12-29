@@ -1,0 +1,25 @@
+{
+  "version": "2.0.0",
+  "tasks": [
+    {
+      "type": "npm",
+      "script": "compile",
+      "path": "vscode-nwiki/",
+      "group": "build",
+      "problemMatcher": ["$tsc"],
+      "label": "npm: compile - vscode-nwiki"
+    },
+    {
+      "type": "npm",
+      "script": "install:local",
+      "path": "vscode-nwiki/",
+      "group": {
+        "kind": "build",
+        "isDefault": true
+      },
+      "problemMatcher": ["$tsc"],
+      "label": "npm: install:local - vscode-nwiki",
+      "detail": "Compile and symlink nwiki into ~/.cursor/extensions"
+    }
+  ]
+}

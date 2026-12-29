@@ -1,0 +1,14 @@
+[
+  {
+    "token_type": "nwikiReserved",
+    "style": ["type"]
+  },
+  {
+    "token_type": "nwikiImport",
+    "style": ["variable"]
+  },
+  {
+    "token_type": "nwikiUserType",
+    "style": ["type"]
+  }
+]

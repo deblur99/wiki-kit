@@ -29,6 +29,8 @@ import {
   loadImportedComponentProps,
   propsBlockCompletions,
 } from "./componentProps";
+import { isInsideShapeDeclBlock } from "./stubSyntax";
+import { userTypeNames } from "./userTypes";
 import { assetBindingCompletions } from "./assetData";
 import { collectImportedTags } from "./diagnostics";
 import { resolveDocsForSymbol } from "./docs";
@@ -86,9 +88,10 @@ export class NwikiCompletionProvider implements vscode.CompletionItemProvider {
       return bindingItems;
     }
 
-    // Inside top-level `props { … }`
-    if (inPropsBlock(docText, offset)) {
-      return propsBlockCompletions(linePrefix);
+    // `props { … }` / `type Name { … }` (outside `<template>`)
+    if (isInsideShapeDeclBlock(docText, offset)) {
+      const types = userTypeNames(document.uri.fsPath, docText);
+      return propsBlockCompletions(linePrefix, types);
     }
 
     // Space: constructor kwargs (Spacing/Border/…) first, else unset tag attrs
@@ -105,7 +108,10 @@ export class NwikiCompletionProvider implements vscode.CompletionItemProvider {
         );
       }
       return (
-        attributeCompletions(tagPrefix ?? linePrefix, tagFull) ?? []
+        attributeCompletions(tagPrefix ?? linePrefix, tagFull, {
+          position,
+          afterSpace: true,
+        }) ?? []
       );
     }
 
@@ -247,7 +253,7 @@ export class NwikiCompletionProvider implements vscode.CompletionItemProvider {
     }
 
     // Attributes inside open tag (also after typing attr name prefix)
-    const attrItems = attributeCompletions(prefix, tagFull);
+    const attrItems = attributeCompletions(prefix, tagFull, { position });
     if (attrItems) items.push(...attrItems);
     const openComp = findOpenTagName(tagFull ?? prefix);
     if (openComp && compProps.has(openComp)) {
@@ -500,34 +506,21 @@ function callKwargCompletions(
   });
 }
 
-/** True when offset is inside a top-level `props { … }` (outside `<template>`). */
-function inPropsBlock(text: string, offset: number): boolean {
-  const before = text.slice(0, offset);
-  const tmpl = before.lastIndexOf("<template");
-  const props = before.lastIndexOf("props");
-  if (props < 0) return false;
-  if (tmpl > props) return false;
-  const open = before.indexOf("{", props);
-  if (open < 0 || open >= offset) return false;
-  const afterOpen = text.slice(open + 1, offset);
-  // Unclosed `{` before cursor and no `}` that closes the block
-  let depth = 1;
-  for (const ch of afterOpen) {
-    if (ch === "{") depth++;
-    if (ch === "}") depth--;
-    if (depth === 0) return false;
-  }
-  return depth > 0;
-}
-
 /**
  * Unset attribute completions inside `<Tag …`.
  * Skips when inside strings, after `=`, or not in an open tag.
  * `tagFull` (entire `<Tag…>`) excludes attrs that appear after the cursor.
  */
+type AttrCompletionOpts = {
+  position?: vscode.Position;
+  /** Space inside `<Tag …` — avoid VS Code word-filter hiding `label`, etc. */
+  afterSpace?: boolean;
+};
+
 function attributeCompletions(
   prefix: string,
-  tagFull?: string
+  tagFull?: string,
+  opts?: AttrCompletionOpts
 ): vscode.CompletionItem[] | undefined {
   const openTag = findOpenTagName(prefix);
   if (!openTag) return undefined;
@@ -539,6 +532,10 @@ function attributeCompletions(
 
   const present = presentAttrsInOpenTag(tagFull ?? prefix);
   const items: vscode.CompletionItem[] = [];
+  const insertRange =
+    opts?.position && opts.afterSpace
+      ? new vscode.Range(opts.position, opts.position)
+      : undefined;
   for (const a of attrs) {
     if (present.has(a)) continue;
     const item = new vscode.CompletionItem(
@@ -547,6 +544,10 @@ function attributeCompletions(
     );
     const snip = ATTR_LIST_ATTRS.has(a) ? `${a}=[$0]` : `${a}=$0`;
     item.insertText = new vscode.SnippetString(snip);
+    if (insertRange) {
+      item.range = insertRange;
+      item.filterText = a;
+    }
     const req = attrReq(openTag, a);
     const kind = req ? attrKindLabel(req) : "";
     const docLine = ATTR_DOCS[a] ?? "";

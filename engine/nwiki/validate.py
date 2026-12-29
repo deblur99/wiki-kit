@@ -92,6 +92,7 @@ def _walk(
             )
         if fn is None and src is None:
             raise NwikiError("Image requires fileName or src")
+        _validate_image_scale(el)
         _validate_shadow_attr(el)
     if el.attrs.get("shadow") is not None and el.name not in ("Box", "Image"):
         raise NwikiError(
@@ -104,6 +105,7 @@ def _walk(
             "color",
             "textAlign",
             "wordBreak",
+            "lineHeight",
             "fontSize",
             "fontFamily",
         ):
@@ -155,6 +157,16 @@ def _walk(
     if el.name == "ListItem":
         if parent is None or parent.name != "List":
             raise NwikiError("ListItem must be a direct child of List")
+    if el.name == "Text":
+        _validate_text_font_family(el)
+        _validate_text_line_height(el)
+    if el.name == "YouTube":
+        url = el.attrs.get("url")
+        if url is None or (isinstance(url, str) and not url.strip()):
+            raise NwikiError(
+                "YouTube requires url string",
+                index=el.attr_starts.get("url", el.tag_start),
+            )
     if el.name == "Link":
         _validate_link_targets(el, document_name)
     if el.name == "Heading":
@@ -204,6 +216,81 @@ def _validate_grid(el: Element) -> None:
         raise NwikiError(
             f"Grid has {n} children but capacity is {cols}×{rows}={cap}"
         )
+
+
+_TEXT_FONT_FAMILIES = frozenset(
+    {"serif", "sansserif", "monospace", "cursive", "fantasy"}
+)
+
+
+def _validate_text_font_family(el: Element) -> None:
+    ff = el.attrs.get("fontFamily")
+    if ff is None:
+        return
+    idx = el.attr_starts.get("fontFamily", el.tag_start)
+    try:
+        name = _enum_attr_name(ff)
+    except NwikiError as e:
+        raise NwikiError(
+            "Text fontFamily expected .serif, .sansSerif, .monospace, "
+            ".cursive, or .fantasy",
+            index=idx,
+        ) from e
+    key = name.replace("-", "").lower()
+    if key not in _TEXT_FONT_FAMILIES:
+        raise NwikiError(
+            "Text fontFamily expected .serif, .sansSerif, .monospace, "
+            f".cursive, or .fantasy, got .{name}",
+            index=idx,
+        )
+
+
+def _validate_text_line_height(el: Element) -> None:
+    lh = el.attrs.get("lineHeight")
+    if lh is None:
+        return
+    idx = el.attr_starts.get("lineHeight", el.tag_start)
+    if not isinstance(lh, (int, float)):
+        raise NwikiError("Text lineHeight must be a number", index=idx)
+    if lh <= 0:
+        raise NwikiError("Text lineHeight must be greater than 0", index=idx)
+
+
+def _validate_image_scale(el: Element) -> None:
+    scale = el.attrs.get("scale")
+    if scale is None:
+        return
+    idx = el.attr_starts.get("scale", el.tag_start)
+    try:
+        sname = _enum_attr_name(scale).lower()
+    except NwikiError as e:
+        raise NwikiError("Image scale expected .fit or .fill", index=idx) from e
+    if sname not in ("fit", "fill"):
+        raise NwikiError(
+            f"Image scale expected .fit or .fill, got .{sname}",
+            index=idx,
+        )
+    has_w = el.attrs.get("width") is not None
+    has_h = el.attrs.get("height") is not None
+    if has_w and has_h:
+        return
+    if has_w and not has_h:
+        raise NwikiError(
+            "Image scale requires height (width is set); "
+            "object-fit needs both dimensions, or omit scale and keep width only",
+            index=idx,
+        )
+    if has_h and not has_w:
+        raise NwikiError(
+            "Image scale requires width (height is set); "
+            "object-fit needs both dimensions, or omit scale",
+            index=idx,
+        )
+    raise NwikiError(
+        "Image scale requires both width and height; "
+        "object-fit needs both dimensions, or omit scale",
+        index=idx,
+    )
 
 
 def _validate_shadow_attr(el: Element) -> None:

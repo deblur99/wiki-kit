@@ -4,7 +4,14 @@ from __future__ import annotations
 
 import re
 
-from .ast import CallExpr, EnumRef, InterpPart, InterpString, MemberAccess
+from .ast import (
+    CallExpr,
+    EnumRef,
+    InterpPart,
+    InterpString,
+    MemberAccess,
+    PathBind,
+)
 from .errors import NwikiError
 
 _HEX_LIT = re.compile(r"#[0-9A-Fa-f]{3}(?:[0-9A-Fa-f]{3})?\b")
@@ -190,10 +197,36 @@ def parse_value(s: str, i: int):
             parts.append(nxt)
             j = skip_ws(s, j)
         if len(parts) > 1:
-            return MemberAccess(parts=parts), j
+            return _maybe_path_bind(parts, s, j)
         return EnumRef(name=name), j
 
     raise NwikiError(f"unexpected value start {s[i]!r}", index=i)
+
+
+def _maybe_path_bind(
+    parts: list[str], s: str, j: int
+) -> tuple[MemberAccess | PathBind, int]:
+    """After props.a.b — optional `?` omit or `??` default → PathBind."""
+    j = skip_ws(s, j)
+    if j < len(s) and s.startswith("??", j):
+        j = skip_ws(s, j + 2)
+        default, j = parse_value(s, j)
+        if not isinstance(default, (str, int, float, bool)):
+            raise NwikiError(
+                "?? default must be a string/number/bool literal",
+                index=j,
+            )
+        return (
+            PathBind(parts=parts, omit_if_missing=False, default=default),
+            j,
+        )
+    if j < len(s) and s[j] == "?":
+        # Not `??` (already handled). Trailing `?` → omit tag if missing.
+        return (
+            PathBind(parts=parts, omit_if_missing=True, default=None),
+            j + 1,
+        )
+    return MemberAccess(parts=parts), j
 
 
 def parse_list(s: str, i: int) -> tuple[list, int]:
@@ -244,6 +277,9 @@ def parse_object(s: str, i: int) -> tuple[dict, int]:
         i = skip_ws(s, i)
         if i < len(s) and s[i] == ",":
             i += 1
+            i = skip_ws(s, i)
+            if i < len(s) and s[i] == "}":
+                return out, i + 1
             continue
         if i < len(s) and s[i] == "}":
             return out, i + 1

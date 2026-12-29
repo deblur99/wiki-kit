@@ -70,7 +70,7 @@ export async function resolveDocumentTitle(
     title: "nwiki: document title",
     prompt: "문서명을 찾을 수 없습니다. 입력하세요.",
     placeHolder: "문서명",
-    validateInput: (v) => (v.trim() ? undefined : "문서명을 입력하세요"),
+    validateInput: (v: string) => (v.trim() ? undefined : "문서명을 입력하세요"),
   });
   return typed?.trim();
 }

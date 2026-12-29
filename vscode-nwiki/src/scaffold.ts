@@ -109,12 +109,14 @@ export async function newDocumentCommand(): Promise<void> {
   try {
     ensureDir(root);
     ensureDir(path.join(root, "components"));
+    ensureDir(path.join(root, "pages"));
     ensureDir(path.join(root, "data"));
     ensureDir(path.join(root, "outputs"));
     ensureDir(path.join(root, "scripts"));
     ensureDir(path.join(root, ".vscode"));
 
     writeIfMissing(path.join(root, "components", ".gitkeep"), "");
+    writeIfMissing(path.join(root, "pages", ".gitkeep"), "");
     writeIfMissing(path.join(root, "outputs", ".gitkeep"), "");
     writeIfMissing(path.join(root, "scripts", ".gitkeep"), "");
     writeIfMissing(

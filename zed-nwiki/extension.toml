@@ -1,0 +1,21 @@
+id = "nwiki"
+name = "nwiki"
+version = "0.1.0"
+schema_version = 1
+description = "nwiki language support for Zed (tree-sitter + nwiki-lsp)"
+repository = "https://github.com/deblur99/wiki-kit"
+authors = ["Namuwiki Contribute Helper"]
+languages = ["languages/nwiki"]
+snippets = ["./snippets/nwiki.json"]
+
+[lib]
+kind = "Rust"
+version = "0.7.0"
+
+[grammars.nwiki]
+repository = "file://GRAMMAR_REPO_PLACEHOLDER"
+rev = "GRAMMAR_REV_PLACEHOLDER"
+
+[language_servers.nwiki-lsp]
+name = "nwiki-lsp"
+languages = ["nwiki"]

@@ -57,6 +57,10 @@
       {
         "id": "nwikiImport",
         "description": "Imported binding (DesignSystem, ProfileTable, …)"
+      },
+      {
+        "id": "nwikiUserType",
+        "description": "User-defined type from types.nwiki (Track, AlbumRelease, …)"
       }
     ],
     "semanticTokenScopes": [
@@ -64,7 +68,8 @@
         "language": "nwiki",
         "scopes": {
           "nwikiReserved": ["support.type.nwiki.reserved"],
-          "nwikiImport": ["variable.other.constant.nwiki.import"]
+          "nwikiImport": ["variable.other.constant.nwiki.import"],
+          "nwikiUserType": ["entity.name.type.nwiki.user"]
         }
       }
     ],
@@ -289,6 +294,27 @@
               "foreground": "#D7BA7D",
               "fontStyle": ""
             }
+          },
+          {
+            "scope": "keyword.declaration.nwiki",
+            "settings": {
+              "foreground": "#C586C0",
+              "fontStyle": ""
+            }
+          },
+          {
+            "scope": "entity.name.type.nwiki.user",
+            "settings": {
+              "foreground": "#4EC9B0",
+              "fontStyle": ""
+            }
+          },
+          {
+            "scope": "support.type.primitive.nwiki",
+            "settings": {
+              "foreground": "#4EC9B0",
+              "fontStyle": ""
+            }
           }
         ]
       },
@@ -300,6 +326,10 @@
           },
           "nwikiImport": {
             "foreground": "#D7BA7D",
+            "fontStyle": ""
+          },
+          "nwikiUserType": {
+            "foreground": "#4EC9B0",
             "fontStyle": ""
           }
         }

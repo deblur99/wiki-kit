@@ -21,6 +21,7 @@ export interface PropsBlockLoc {
 
 const TEMPLATE_RE = /<template\b[^>]*>[\s\S]*?<\/template>/gi;
 const PROPS_HEAD_RE = /\bprops\s*\{/g;
+const TYPE_HEAD_RE = /\btype\s+[A-Za-z_][\w]*\s*\{/g;
 const STUB_HEAD_RE = /\bstub\s*\{/g;
 const PROPS_PATH_RE = /\bprops\.([A-Za-z_][\w]*(?:\.[A-Za-z_][\w]*)*)/g;
 
@@ -79,6 +80,39 @@ export function matchBracedBlock(source: string, openBrace: number): number {
     }
   }
   throw new Error("unterminated { … }");
+}
+
+/** Innermost `props { … }` or `type Name { … }` open `{` that contains `offset` (outside `<template>`). */
+export function findEnclosingShapeDeclOpen(
+  source: string,
+  offset: number
+): number {
+  const blocked = templateRanges(source);
+  let bestOpen = -1;
+
+  const consider = (re: RegExp) => {
+    re.lastIndex = 0;
+    let m: RegExpExecArray | null;
+    while ((m = re.exec(source))) {
+      if (inRanges(m.index, blocked)) continue;
+      const openBrace = m.index + m[0].length - 1;
+      if (openBrace >= offset) continue;
+      try {
+        const end = matchBracedBlock(source, openBrace);
+        if (offset < end && openBrace > bestOpen) bestOpen = openBrace;
+      } catch {
+        /* ignore */
+      }
+    }
+  };
+
+  consider(PROPS_HEAD_RE);
+  consider(TYPE_HEAD_RE);
+  return bestOpen;
+}
+
+export function isInsideShapeDeclBlock(source: string, offset: number): boolean {
+  return findEnclosingShapeDeclOpen(source, offset) >= 0;
 }
 
 export function findPropsBlock(source: string): PropsBlockLoc | undefined {
@@ -261,6 +295,10 @@ function parseStubObjectBody(
     i = skipWs(s, got.next);
     if (i < s.length && s[i] === ",") {
       i += 1;
+      i = skipWs(s, i);
+      if (i < s.length && s[i] === "}") {
+        return { value: out, next: i + 1 };
+      }
       continue;
     }
     if (i < s.length && s[i] === "}") {
@@ -325,6 +363,21 @@ function setPath(
   }
 }
 
+function stubValueFromProp(p: PropInfo): StubValue {
+  if (p.kind === "list") return [];
+  if (p.kind === "object") {
+    if (p.fields && p.fields.length > 0) {
+      const obj: Record<string, StubValue> = {};
+      for (const f of p.fields) {
+        obj[f.name] = stubValueFromProp(f);
+      }
+      return obj;
+    }
+    return {};
+  }
+  return "";
+}
+
 /** Build stub object from prop decls + scraped paths. */
 export function buildStubSkeleton(
   props: PropInfo[],
@@ -335,9 +388,7 @@ export function buildStubSkeleton(
   const byName = new Map(props.map((p) => [p.name, p]));
 
   for (const p of props) {
-    if (p.kind === "list") root[p.name] = [];
-    else if (p.kind === "map") root[p.name] = {};
-    else root[p.name] = "";
+    root[p.name] = stubValueFromProp(p);
   }
 
   for (const path of paths) {

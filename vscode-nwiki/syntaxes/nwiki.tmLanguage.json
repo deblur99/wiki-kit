@@ -8,8 +8,11 @@
     { "include": "#block-comment" },
     { "include": "#html-comment" },
     { "include": "#script-block" },
+    { "include": "#types-mark" },
     { "include": "#template-block" },
     { "include": "#import-from" },
+    { "include": "#type-decl" },
+    { "include": "#props-decl" },
     { "include": "#calls" },
     { "include": "#reserved-types" },
     { "include": "#namespace-ref" },
@@ -57,6 +60,15 @@
       },
       "patterns": [{ "include": "#strings" }]
     },
+    "types-mark": {
+      "name": "meta.types.nwiki",
+      "match": "(<)(types)(\\s*/>)",
+      "captures": {
+        "1": { "name": "punctuation.definition.tag.begin.nwiki" },
+        "2": { "name": "entity.name.tag.nwiki" },
+        "3": { "name": "punctuation.definition.tag.end.nwiki" }
+      }
+    },
     "template-block": {
       "name": "meta.template.nwiki",
       "begin": "(<)(template)(>)",
@@ -90,9 +102,63 @@
         "3": { "name": "keyword.control.from.nwiki" }
       }
     },
+    "type-decl": {
+      "name": "meta.type-decl.nwiki",
+      "begin": "\\b(type)\\s+([A-Za-z_][\\w]*)\\s*(\\{)",
+      "beginCaptures": {
+        "1": { "name": "keyword.declaration.nwiki" },
+        "2": { "name": "entity.name.type.nwiki.user" },
+        "3": { "name": "punctuation.definition.block.begin.nwiki" }
+      },
+      "end": "\\}",
+      "endCaptures": {
+        "0": { "name": "punctuation.definition.block.end.nwiki" }
+      },
+      "patterns": [{ "include": "#shape-fields" }]
+    },
+    "props-decl": {
+      "name": "meta.props-decl.nwiki",
+      "begin": "\\b(props)\\s*(\\{)",
+      "beginCaptures": {
+        "1": { "name": "keyword.declaration.nwiki" },
+        "2": { "name": "punctuation.definition.block.begin.nwiki" }
+      },
+      "end": "\\}",
+      "endCaptures": {
+        "0": { "name": "punctuation.definition.block.end.nwiki" }
+      },
+      "patterns": [{ "include": "#shape-fields" }]
+    },
+    "shape-fields": {
+      "patterns": [
+        {
+          "name": "support.type.primitive.nwiki",
+          "match": "\\b(string|bool)\\b"
+        },
+        {
+          "name": "entity.name.type.nwiki.user",
+          "match": "(?<!\\w)([A-Z][A-Za-z0-9_]*)(?=[\\]\\s,}])"
+        },
+        {
+          "name": "variable.other.property.nwiki",
+          "match": "\\b([a-z][A-Za-z0-9_]*)\\s*:"
+        },
+        {
+          "name": "keyword.operator.optional.nwiki",
+          "match": "\\?"
+        },
+        {
+          "name": "punctuation.section.brackets.nwiki",
+          "match": "[\\[\\]]"
+        },
+        { "include": "#strings" },
+        { "include": "#line-comment" },
+        { "include": "#block-comment" }
+      ]
+    },
     "calls": {
       "name": "meta.call.nwiki",
-      "match": "\\b(category|include|includeFrame|document|frame|props)\\b",
+      "match": "\\b(category|include|includeFrame|document|frame|stub)\\b",
       "captures": {
         "1": { "name": "support.function.nwiki" }
       }

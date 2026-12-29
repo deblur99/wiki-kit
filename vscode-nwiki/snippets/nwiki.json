@@ -122,11 +122,33 @@
     "prefix": "props",
     "body": [
       "props {",
-      "\t${1:name}: required",
-      "\t${2:age}",
+      "\t${1:name}: string,",
+      "\t${2:album}: Album,",
+      "\t${3:note}: string?,",
       "}"
     ],
-    "description": "Component props { name: required, age }"
+    "description": "Component props (string / Type / string?)"
+  },
+  "type block": {
+    "prefix": "type",
+    "body": [
+      "type ${1:Album} {",
+      "\t${2:title}: string,",
+      "\t${3:note}: string?,",
+      "}"
+    ],
+    "description": "Named type for types.nwiki / local type"
+  },
+  "if let block": {
+    "prefix": "iflet",
+    "body": [
+      "if let ${1:note} = ${2:props.note} {",
+      "\t$0",
+      "} else {",
+      "\t",
+      "}"
+    ],
+    "description": "Optional binding (if let / else)"
   },
   "Starter Frame": {
     "prefix": "nwframe",

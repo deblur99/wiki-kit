@@ -10,6 +10,8 @@ from .ast import (
     Element,
     EnumRef,
     InterpString,
+    MemberAccess,
+    PathBind,
     PropDecl,
 )
 from .errors import NwikiError
@@ -119,6 +121,7 @@ def _is_doc_comment_line(source: str, i: int) -> bool:
 
 
 _TEMPLATE = re.compile(r"<template>(.*?)</template>", re.DOTALL | re.IGNORECASE)
+_TYPES_MARK = re.compile(r"<types\s*/>", re.IGNORECASE)
 _SCRIPT_OPEN = re.compile(r"<script\b", re.IGNORECASE)
 _CALL_HEAD = re.compile(
     r"\b(category|include|includeFrame|import|document|frame)\s*\("
@@ -127,11 +130,11 @@ _IMPORT_FROM = re.compile(
     r"\bimport\s+([A-Za-z_][\w]*)\s+from\s+"
 )
 _EXTENSION_REJECT = re.compile(r"\bextension\b")
-_PROPS_BLOCK = re.compile(
-    r"\bprops\s*\{([^{}]*)\}",
-    re.DOTALL,
-)
+_PROPS_HEAD = re.compile(r"\bprops\s*\{", re.DOTALL)
+_TYPE_HEAD = re.compile(r"\btype\s+([A-Za-z_][\w]*)\s*\{", re.DOTALL)
 _STUB_HEAD = re.compile(r"\bstub\s*\{", re.DOTALL)
+_PROPS_SHAPE_MAX_DEPTH = 5
+_LEGACY_PROP_MARKERS = frozenset({"required", "list", "map"})
 
 
 def reject_extension(cleaned: str) -> None:
@@ -148,64 +151,212 @@ def reject_extension(cleaned: str) -> None:
 
 
 def parse_props_block(cleaned: str) -> dict[str, PropDecl]:
-    """Parse top-level `props { name: required, albumList: map, age }`.
-
-    - `name: required` → required string
-    - `name: list` / `name: map` → required collection
-    - bare `age` → optional string
-    """
+    """Parse `props { name: string, album: Album, age: string? }`."""
     blocked = _blocked_ranges(cleaned)
     decls: dict[str, PropDecl] = {}
-    for m in _PROPS_BLOCK.finditer(cleaned):
+    for m in _PROPS_HEAD.finditer(cleaned):
         if _in_blocked(m.start(), blocked):
             continue
-        block = m.group(1)
-        i = 0
-        while True:
-            i = skip_ws(block, i)
-            if i >= len(block):
-                break
-            name, i = parse_ident(block, i)
-            i = skip_ws(block, i)
-            optional = True
-            kind = "string"
-            if i < len(block) and block[i] == ":":
-                i += 1
-                i = skip_ws(block, i)
-                if i >= len(block):
-                    raise NwikiError(
-                        f"prop {name}: expected 'required', 'list', or 'map' "
-                        f"after ':' (or use bare '{name}' for optional)",
-                        index=m.start(1) + i,
-                    )
-                marker, i = parse_ident(block, i)
-                if marker == "required":
-                    optional = False
-                    kind = "string"
-                elif marker in ("list", "map"):
-                    optional = False
-                    kind = marker
-                else:
-                    raise NwikiError(
-                        f"prop {name}: use '{name}: required', "
-                        f"'{name}: list', '{name}: map', or bare '{name}' "
-                        f"(got {marker!r})",
-                        index=m.start(1) + i - len(marker),
-                    )
-                if i < len(block) and block[i] == "?":
-                    raise NwikiError(
-                        f"prop {name}: '?' is removed; use bare '{name}' for optional",
-                        index=m.start(1) + i,
-                    )
+        open_brace = m.end() - 1
+        end = _match_braced_block(cleaned, open_brace)
+        block = cleaned[open_brace + 1 : end - 1]
+        parsed = _parse_props_decls(
+            block, depth=1, index_base=open_brace + 1
+        )
+        for name, decl in parsed.items():
             if name in decls:
-                raise NwikiError(f"duplicate prop declaration {name!r}")
-            decls[name] = PropDecl(name=name, optional=optional, kind=kind)
-            i = skip_ws(block, i)
-            if i < len(block) and block[i] == ",":
-                i += 1
-                continue
-            if i < len(block) and block[i] == ";":
-                i += 1
+                raise NwikiError(
+                    f"duplicate prop declaration {name!r}",
+                    index=open_brace,
+                )
+            decls[name] = decl
+    return decls
+
+
+def parse_type_decls(cleaned: str) -> dict[str, PropDecl]:
+    """Parse top-level `type Name { … }` blocks (outside template)."""
+    blocked = _blocked_ranges(cleaned)
+    decls: dict[str, PropDecl] = {}
+    for m in _TYPE_HEAD.finditer(cleaned):
+        if _in_blocked(m.start(), blocked):
+            continue
+        tname = m.group(1)
+        open_brace = m.end() - 1
+        end = _match_braced_block(cleaned, open_brace)
+        block = cleaned[open_brace + 1 : end - 1]
+        fields = _parse_props_decls(
+            block, depth=1, index_base=open_brace + 1
+        )
+        if tname in decls:
+            raise NwikiError(
+                f"duplicate type declaration {tname!r}",
+                index=m.start(),
+            )
+        decls[tname] = PropDecl(
+            name=tname, optional=False, kind="object", fields=fields
+        )
+    return decls
+
+
+def parse_types_file(path) -> dict[str, PropDecl]:
+    """Load types.nwiki (type blocks only; <template> optional/absent)."""
+    from pathlib import Path
+
+    p = Path(path)
+    source = p.read_text(encoding="utf-8")
+    cleaned = strip_comments(source)
+    return parse_type_decls(cleaned)
+
+
+def _parse_type_rhs(
+    block: str, i: int, *, name: str, depth: int, index_base: int
+) -> tuple[PropDecl, int]:
+    """Parse type after `:` → PropDecl (name applied by caller)."""
+    i = skip_ws(block, i)
+    if i >= len(block):
+        raise NwikiError(
+            f"{name}: expected type after ':' "
+            f"(string, string?, [string], [Type], Type, or {{ … }})",
+            index=index_base + i,
+        )
+
+    # Inline shape { … }
+    if block[i] == "{":
+        end = _match_braced_block(block, i)
+        inner = block[i + 1 : end - 1]
+        fields = _parse_props_decls(
+            inner, depth=depth + 1, index_base=index_base + i + 1
+        )
+        return (
+            PropDecl(
+                name=name, optional=False, kind="object", fields=fields
+            ),
+            end,
+        )
+
+    # [string] or [TypeName]
+    if block[i] == "[":
+        i += 1
+        i = skip_ws(block, i)
+        elem, i = parse_ident(block, i)
+        i = skip_ws(block, i)
+        if i >= len(block) or block[i] != "]":
+            raise NwikiError(
+                f"{name}: expected ']' after list element type",
+                index=index_base + i,
+            )
+        i += 1
+        if elem == "string":
+            return (
+                PropDecl(name=name, optional=False, kind="list"),
+                i,
+            )
+        if elem in _LEGACY_PROP_MARKERS:
+            raise NwikiError(
+                f"{name}: use [string] or [TypeName], not [{elem}]",
+                index=index_base + i,
+            )
+        return (
+            PropDecl(
+                name=name,
+                optional=False,
+                kind="list",
+                element_ref=elem,
+            ),
+            i,
+        )
+
+    marker, i = parse_ident(block, i)
+    if marker in _LEGACY_PROP_MARKERS:
+        hint = {
+            "required": f"'{name}: string'",
+            "list": f"'{name}: [string]'",
+            "map": f"'{name}: TypeName' or '{name}: {{ … }}'",
+        }[marker]
+        raise NwikiError(
+            f"{name}: '{marker}' is removed; use {hint}",
+            index=index_base + i - len(marker),
+        )
+
+    optional = False
+    if i < len(block) and block[i] == "?":
+        if marker != "string":
+            raise NwikiError(
+                f"{name}: only string? is allowed for optional "
+                f"(got {marker}?)",
+                index=index_base + i,
+            )
+        optional = True
+        i += 1
+        return (
+            PropDecl(name=name, optional=True, kind="string"),
+            i,
+        )
+
+    if marker == "string":
+        return (
+            PropDecl(name=name, optional=False, kind="string"),
+            i,
+        )
+
+    if marker == "bool":
+        return (
+            PropDecl(name=name, optional=False, kind="bool"),
+            i,
+        )
+
+    # Named type reference
+    return (
+        PropDecl(
+            name=name, optional=False, kind="object", type_ref=marker
+        ),
+        i,
+    )
+
+
+def _parse_props_decls(
+    block: str, *, depth: int, index_base: int
+) -> dict[str, PropDecl]:
+    """Parse prop/type field declarations inside a `{ … }` body."""
+    if depth > _PROPS_SHAPE_MAX_DEPTH:
+        raise NwikiError(
+            f"type/props shape nesting exceeds max depth {_PROPS_SHAPE_MAX_DEPTH}",
+            index=index_base,
+        )
+    decls: dict[str, PropDecl] = {}
+    i = 0
+    while True:
+        i = skip_ws(block, i)
+        if i >= len(block):
+            break
+        name, i = parse_ident(block, i)
+        i = skip_ws(block, i)
+        if i >= len(block) or block[i] != ":":
+            raise NwikiError(
+                f"prop {name}: type required after name "
+                f"(use '{name}: string' or '{name}: string?')",
+                index=index_base + i,
+            )
+        i += 1
+        decl, i = _parse_type_rhs(
+            block, i, name=name, depth=depth, index_base=index_base
+        )
+        if name in decls:
+            raise NwikiError(
+                f"duplicate prop declaration {name!r}",
+                index=index_base + i,
+            )
+        decls[name] = decl
+        i = skip_ws(block, i)
+        if i >= len(block):
+            break
+        if block[i] == ",":
+            i += 1
+            continue
+        raise NwikiError(
+            "expected ',' between fields",
+            index=index_base + i,
+        )
     return decls
 
 
@@ -214,6 +365,15 @@ def _blocked_ranges(cleaned: str) -> list[tuple[int, int]]:
     for m in _TEMPLATE.finditer(cleaned):
         ranges.append((m.start(), m.end()))
     return ranges
+
+
+def _has_types_mark(cleaned: str) -> bool:
+    """True when a top-level `<types />` appears outside `<template>`."""
+    blocked = _blocked_ranges(cleaned)
+    for m in _TYPES_MARK.finditer(cleaned):
+        if not _in_blocked(m.start(), blocked):
+            return True
+    return False
 
 
 def _in_blocked(pos: int, ranges: list[tuple[int, int]]) -> bool:
@@ -261,7 +421,7 @@ def _match_braced_block(cleaned: str, open_brace: int) -> int:
             if depth == 0:
                 return i + 1
         i += 1
-    raise NwikiError("unterminated stub { … }", index=open_brace)
+    raise NwikiError("unterminated { … }", index=open_brace)
 
 
 def _stub_literal(val, *, index: int):
@@ -320,7 +480,7 @@ def parse_stub_block(cleaned: str) -> dict:
 
 
 def parse_import_from_stmts(cleaned: str) -> list[CallStmt]:
-    """Parse `import Name from \"path\"` outside <template>."""
+    """Parse `import Name from \"path\"` [type=…|values=[…]] outside <template>."""
     blocked = _blocked_ranges(cleaned)
     stmts: list[CallStmt] = []
     i = 0
@@ -339,11 +499,75 @@ def parse_import_from_stmts(cleaned: str) -> list[CallStmt]:
                 index=j,
             )
         path, j = parse_string(cleaned, j)
+        kwargs: dict = {"as": binding}
+        j = skip_ws(cleaned, j)
+        # type=Album | type=[Album] | values=[Album]
+        if j < len(cleaned) and cleaned.startswith("type", j):
+            if _end_word(cleaned, j, "type"):
+                j = skip_ws(cleaned, j + 4)
+                if j >= len(cleaned) or cleaned[j] != "=":
+                    raise NwikiError(
+                        "expected '=' after type",
+                        index=j,
+                    )
+                j += 1
+                j = skip_ws(cleaned, j)
+                as_list = False
+                if j < len(cleaned) and cleaned[j] == "[":
+                    as_list = True
+                    j += 1
+                    j = skip_ws(cleaned, j)
+                    tname, j = parse_ident(cleaned, j)
+                    j = skip_ws(cleaned, j)
+                    if j >= len(cleaned) or cleaned[j] != "]":
+                        raise NwikiError(
+                            "expected ']' after type=[…]",
+                            index=j,
+                        )
+                    j += 1
+                else:
+                    tname, j = parse_ident(cleaned, j)
+                kwargs["json_type"] = tname
+                kwargs["json_type_list"] = as_list
+        elif j < len(cleaned) and cleaned.startswith("values", j):
+            if _end_word(cleaned, j, "values"):
+                j = skip_ws(cleaned, j + 6)
+                if j >= len(cleaned) or cleaned[j] != "=":
+                    raise NwikiError(
+                        "expected '=' after values",
+                        index=j,
+                    )
+                j += 1
+                j = skip_ws(cleaned, j)
+                values_list = False
+                if j < len(cleaned) and cleaned[j] == "[":
+                    values_list = True
+                    j += 1
+                    j = skip_ws(cleaned, j)
+                    tname, j = parse_ident(cleaned, j)
+                    j = skip_ws(cleaned, j)
+                    if j >= len(cleaned) or cleaned[j] != "]":
+                        raise NwikiError(
+                            "expected ']' after values=[…]",
+                            index=j,
+                        )
+                    j += 1
+                else:
+                    tname, j = parse_ident(cleaned, j)
+                kwargs["json_values"] = tname
+                kwargs["json_values_list"] = values_list
         stmts.append(
-            CallStmt(name="import", args=[path], kwargs={"as": binding})
+            CallStmt(name="import", args=[path], kwargs=kwargs)
         )
         i = j
     return stmts
+
+
+def _end_word(s: str, i: int, word: str) -> bool:
+    if not s.startswith(word, i):
+        return False
+    end = i + len(word)
+    return end >= len(s) or not (s[end].isalnum() or s[end] == "_")
 
 
 def parse_top_level_calls(cleaned: str) -> list[CallStmt]:
@@ -387,32 +611,38 @@ def parse_document(source: str, *, path: str | None = None) -> Document:
         )
 
     tm = _TEMPLATE.search(cleaned)
-    if not tm:
+    types_only = _has_types_mark(cleaned)
+    if not tm and not types_only:
         raise NwikiError("missing required <template>…</template>")
 
     reject_extension(cleaned)
 
     doc = Document(path=path)
+    doc.types_only = types_only
     doc.stmts = parse_import_from_stmts(cleaned)
     doc.stmts.extend(parse_top_level_calls(cleaned))
+    doc.type_decls = parse_type_decls(cleaned)
     doc.prop_decls = parse_props_block(cleaned)
     doc.stub_data = parse_stub_block(cleaned)
 
-    raw_body = tm.group(1)
-    body = raw_body.strip()
-    body_offset = tm.start(1) + (len(raw_body) - len(raw_body.lstrip()))
-    try:
-        elements, idx = parse_element_list(body, 0)
-    except NwikiError as e:
-        raise _rebase_error(e, body_offset) from e
-    idx = skip_ws(body, idx)
-    if idx < len(body):
-        raise NwikiError(
-            "trailing content in <template>",
-            index=body_offset + idx,
-        )
-    _rebase_attr_starts(elements, body_offset)
-    doc.template = elements
+    if tm:
+        raw_body = tm.group(1)
+        body = raw_body.strip()
+        body_offset = tm.start(1) + (len(raw_body) - len(raw_body.lstrip()))
+        try:
+            elements, idx = parse_element_list(body, 0)
+        except NwikiError as e:
+            raise _rebase_error(e, body_offset) from e
+        idx = skip_ws(body, idx)
+        if idx < len(body):
+            raise NwikiError(
+                "trailing content in <template>",
+                index=body_offset + idx,
+            )
+        _rebase_attr_starts(elements, body_offset)
+        doc.template = elements
+    else:
+        doc.template = []
 
     bind_document_name(doc)
     return doc
@@ -446,11 +676,77 @@ def parse_element_list(s: str, i: int) -> tuple[list[Element], int]:
             break
         if s.startswith("</", i):
             break
+        if s.startswith("}", i):
+            break
+        # if let name = path { … } [else { … }]
+        if s.startswith("if", i) and _end_word(s, i, "if"):
+            el, i = parse_if_let(s, i)
+            elements.append(el)
+            continue
         if s[i] != "<":
             raise NwikiError(f"expected tag, got {s[i]!r}", index=i)
         el, i = parse_element(s, i)
         elements.append(el)
     return elements, i
+
+
+def parse_if_let(s: str, i: int) -> tuple[Element, int]:
+    """Parse `if let name = path { tags } [else { tags }]` → Element IfLet."""
+    start = i
+    if not (s.startswith("if", i) and _end_word(s, i, "if")):
+        raise NwikiError("expected 'if'", index=i)
+    i = skip_ws(s, i + 2)
+    if not (s.startswith("let", i) and _end_word(s, i, "let")):
+        raise NwikiError("expected 'let' after 'if'", index=i)
+    i = skip_ws(s, i + 3)
+    bind, i = parse_ident(s, i)
+    i = skip_ws(s, i)
+    if i >= len(s) or s[i] != "=":
+        raise NwikiError("expected '=' after if let name", index=i)
+    i = skip_ws(s, i + 1)
+    value, i = parse_attr_value(s, i)
+    if isinstance(value, PathBind):
+        pass
+    elif isinstance(value, MemberAccess):
+        value = PathBind(parts=list(value.parts))
+    else:
+        raise NwikiError(
+            "if let value must be a path (e.g. props.album.note)",
+            index=i,
+        )
+    i = skip_ws(s, i)
+    if i >= len(s) or s[i] != "{":
+        raise NwikiError("expected '{' after if let … = …", index=i)
+    i += 1
+    then_kids, i = parse_element_list(s, i)
+    i = skip_ws(s, i)
+    if i >= len(s) or s[i] != "}":
+        raise NwikiError("expected '}' to close if let block", index=i)
+    i += 1
+    children = list(then_kids)
+    i = skip_ws(s, i)
+    if s.startswith("else", i) and _end_word(s, i, "else"):
+        i = skip_ws(s, i + 4)
+        if i >= len(s) or s[i] != "{":
+            raise NwikiError("expected '{' after else", index=i)
+        i += 1
+        else_kids, i = parse_element_list(s, i)
+        i = skip_ws(s, i)
+        if i >= len(s) or s[i] != "}":
+            raise NwikiError("expected '}' to close else block", index=i)
+        i += 1
+        children.append(
+            Element(name="Else", attrs={}, children=else_kids)
+        )
+    return (
+        Element(
+            name="IfLet",
+            attrs={"bind": bind, "value": value},
+            children=children,
+            tag_start=start,
+        ),
+        i,
+    )
 
 
 def parse_element(s: str, i: int) -> tuple[Element, int]:

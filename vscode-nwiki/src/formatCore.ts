@@ -5,28 +5,19 @@
  */
 
 import {
-  formatPropItem,
+  formatPropItemsMultiline,
   parsePropsBody,
-  sortPropsRequiredFirst,
 } from "./propsSyntax";
 import { formatStubBlock, parseStubBody } from "./stubSyntax";
 
-const BRACE_OPEN_RE = /^(props)\s*\{(.*)$/;
+const SHAPE_OPEN_RE = /^(props|type\s+[A-Za-z_][\w]*)\s*\{(.*)$/;
 const STUB_OPEN_RE = /^stub\s*\{(.*)$/;
 
-/** Format props body lines with required-first order when parseable. */
-function formatPropsBodyLines(items: string[]): string[] {
-  const joined = items.filter((x) => x.trim()).join(", ");
-  const parsed = parsePropsBody(joined);
-  if (parsed.length === 0) {
-    return items.filter((x) => x.trim() !== "" || items.length === 1);
-  }
-  // Only reorder when every non-empty item parsed (avoid scrambling comments).
-  const nonEmpty = items.filter((x) => x.trim());
-  if (parsed.length !== nonEmpty.length) {
-    return nonEmpty;
-  }
-  return sortPropsRequiredFirst(parsed).map(formatPropItem);
+/** Format props body text with required-first order + nested shapes. */
+function formatPropsBodyText(body: string): string[] | undefined {
+  const parsed = parsePropsBody(body);
+  if (parsed.length === 0 && body.trim()) return undefined;
+  return formatPropItemsMultiline(parsed);
 }
 
 export function formatNwiki(text: string): string {
@@ -39,8 +30,8 @@ export function formatNwiki(text: string): string {
   let inHtmlBlock = false; // <!-- … --> spanning lines
   let htmlBlockBuf: string[] = [];
   let cBlockBuf: string[] = [];
-  let braceMode: null | { head: string; baseDepth: number; body: string[] } =
-    null;
+  /** Collecting a (possibly nested) top-level `props { … }` block. */
+  let propsMode: null | { depth: number; buf: string[] } = null;
   /** Collecting a (possibly nested) top-level `stub { … }` block. */
   let stubMode: null | { depth: number; buf: string[] } = null;
 
@@ -178,23 +169,13 @@ export function formatNwiki(text: string): string {
       continue;
     }
 
-    // ---- brace block (props) outside template ----
-    if (braceMode) {
-      if (trimmed === "}" || trimmed.endsWith("}")) {
-        const before = trimmed === "}" ? "" : trimmed.slice(0, -1).trim();
-        if (before) braceMode.body.push(before);
-        const formatted = formatPropsBodyLines(braceMode.body);
-        for (const b of formatted) {
-          out.push(indent(braceMode.baseDepth + 1) + b);
-        }
-        out.push(indent(braceMode.baseDepth) + "}");
-        braceMode = null;
-        continue;
-      }
-      if (trimmed) {
-        braceMode.body.push(trimmed.replace(/,\s*$/, "").trim());
-      } else if (braceMode.body.length) {
-        braceMode.body.push("");
+    // ---- props { … } outside template (nested shapes keep brace depth) ----
+    if (propsMode) {
+      propsMode.buf.push(trimmed);
+      propsMode.depth += braceDelta(trimmed);
+      if (propsMode.depth <= 0) {
+        out.push(...formatCollectedProps(propsMode.buf.join("\n")));
+        propsMode = null;
       }
       continue;
     }
@@ -217,31 +198,14 @@ export function formatNwiki(text: string): string {
         continue;
       }
 
-      const bm = BRACE_OPEN_RE.exec(trimmed);
+      const bm = SHAPE_OPEN_RE.exec(trimmed);
       if (bm) {
-        const head = bm[1].replace(/\s+/g, " ").trim();
-        const rest = (bm[2] || "").trim();
-        if (rest.endsWith("}")) {
-          // one-liner → expand (required first)
-          const inner = rest.slice(0, -1).trim();
-          out.push(`${head} {`);
-          if (inner) {
-            const parts = formatPropsBodyLines(splitBraceItems(inner));
-            for (const part of parts) {
-              out.push(indent(1) + part);
-            }
-          }
-          out.push("}");
+        const delta = braceDelta(trimmed);
+        if (delta <= 0) {
+          out.push(...formatCollectedProps(trimmed));
           continue;
         }
-        if (rest === "") {
-          out.push(`${head} {`);
-          braceMode = { head, baseDepth: 0, body: [] };
-          continue;
-        }
-        // `props { name: required` without close yet
-        out.push(`${head} {`);
-        braceMode = { head, baseDepth: 0, body: [rest.replace(/,\s*$/, "").trim()] };
+        propsMode = { depth: delta, buf: [trimmed] };
         continue;
       }
     }
@@ -290,10 +254,8 @@ export function formatNwiki(text: string): string {
   if (inCBlock && cBlockBuf.length) {
     for (const l of cBlockBuf) out.push(l);
   }
-  if (braceMode) {
-    for (const b of braceMode.body) {
-      out.push(indent(braceMode.baseDepth + 1) + b);
-    }
+  if (propsMode) {
+    out.push(...formatCollectedProps(propsMode.buf.join("\n")));
   }
   if (stubMode) {
     out.push(...formatCollectedStub(stubMode.buf.join("\n")));
@@ -374,26 +336,25 @@ function indentStubByBraces(text: string): string[] {
   return out;
 }
 
-/** Split `name: required, age` on commas outside nested structures. */
-function splitBraceItems(inner: string): string[] {
-  const items: string[] = [];
-  let buf = "";
-  let depth = 0;
-  for (let i = 0; i < inner.length; i++) {
-    const ch = inner[i];
-    if (ch === "(" || ch === "{" || ch === "[") depth++;
-    if (ch === ")" || ch === "}" || ch === "]") depth = Math.max(0, depth - 1);
-    if (ch === "," && depth === 0) {
-      const t = buf.trim();
-      if (t) items.push(t);
-      buf = "";
-      continue;
+/** Pretty-print a full `props { … }` / `type Name { … }` chunk; fall back to brace-depth indent. */
+function formatCollectedProps(text: string): string[] {
+  const trimmed = text.trim();
+  const m = /^(props|type\s+[A-Za-z_][\w]*)\s*\{([\s\S]*)\}\s*$/.exec(
+    trimmed
+  );
+  if (m) {
+    const head = m[1]!;
+    const formatted = formatPropsBodyText(m[2]!);
+    if (formatted) {
+      const out = [`${head} {`];
+      for (const line of formatted) {
+        out.push(indent(1) + line);
+      }
+      out.push("}");
+      return out;
     }
-    buf += ch;
   }
-  const t = buf.trim();
-  if (t) items.push(t);
-  return items.length ? items : [inner];
+  return indentStubByBraces(trimmed);
 }
 
 /**
@@ -462,9 +423,16 @@ function emitTagLine(out: string[], trimmed: string, depth: number): number {
   if (isClose || isSelfCloseEnd || isOpenAngleEnd) {
     depth = Math.max(0, depth - 1);
   }
-  out.push(indent(depth) + trimmed);
+
+  // if let / else `{` `}` (string-aware via braceDelta)
+  const braceCloses = /^}/.test(trimmed) ? 1 : 0;
+  const printDepth = Math.max(0, depth - braceCloses);
+  out.push(indent(printDepth) + trimmed);
+
   if (opensNest) depth += 1;
   if (isOpenAngleEnd) depth += 1;
+  depth += braceDelta(trimmed);
+  if (depth < 0) depth = 0;
   return depth;
 }
 

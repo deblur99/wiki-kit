@@ -53,7 +53,7 @@ category("${t}")
 export function profileTableTemplate(title: string): string {
   const short = escapeNwikiString(shortDisplayName(title));
   return `props {
-  name: String
+  name: string,
 }
 
 <template>

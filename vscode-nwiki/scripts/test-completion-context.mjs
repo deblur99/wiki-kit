@@ -110,4 +110,21 @@ const shadowLabels = unsetCallKwargs(shadowCall);
 assert.ok(shadowLabels?.includes("color"));
 assert.ok(!shadowLabels?.includes("x"));
 
+const commentAfterText = `<Comment text="바이닐" `;
+assert.equal(findOpenTagName(commentAfterText), "Comment");
+assert.equal(inAttrValuePosition(commentAfterText), false);
+assert.ok(presentAttrsInOpenTag(commentAfterText).has("text"));
+assert.ok(!presentAttrsInOpenTag(commentAfterText).has("label"));
+
+const ifLetSrc =
+  "<template>\n" +
+  "if let _ = props.album.hasVinyl {\n" +
+  '  <Comment text="바이닐" ';
+const ifLetAt = ifLetSrc.length;
+const ifLetPrefix = openTagPrefixFromText(ifLetSrc, ifLetAt);
+assert.equal(findOpenTagName(ifLetPrefix), "Comment");
+assert.equal(inAttrValuePosition(ifLetPrefix), false);
+assert.ok(presentAttrsInOpenTag(ifLetPrefix).has("text"));
+assert.ok(!presentAttrsInOpenTag(ifLetPrefix).has("label"));
+
 console.log("completionContext fixtures ok");

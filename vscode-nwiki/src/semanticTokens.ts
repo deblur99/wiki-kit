@@ -9,11 +9,12 @@ import {
   inComment,
   rangesForWord,
 } from "./semanticTokensCore";
+import { userTypeNames } from "./userTypes";
 
 export { RESERVED_TYPES, collectImportBindings } from "./semanticTokensCore";
 
 /** Custom types so themes don't style them as navigable `namespace` / `type` links. */
-const TOKEN_TYPES = ["nwikiReserved", "nwikiImport"] as const;
+const TOKEN_TYPES = ["nwikiReserved", "nwikiImport", "nwikiUserType"] as const;
 type TokenType = (typeof TOKEN_TYPES)[number];
 
 const legend = new vscode.SemanticTokensLegend([...TOKEN_TYPES]);
@@ -44,6 +45,14 @@ export class NwikiSemanticTokensProvider
       if (RESERVED_TYPES.has(name)) continue;
       for (const r of rangesForWord(text, name)) {
         push(r.start, r.length, "nwikiImport");
+      }
+    }
+
+    const userTypes = userTypeNames(document.uri.fsPath, text);
+    for (const name of userTypes) {
+      if (RESERVED_TYPES.has(name) || imports.has(name)) continue;
+      for (const r of rangesForWord(text, name)) {
+        push(r.start, r.length, "nwikiUserType");
       }
     }
 

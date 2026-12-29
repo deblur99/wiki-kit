@@ -7,7 +7,7 @@
 Extension Development Host(F5) 없이 Cursor/VS Code에 직접 심볼릭 링크로 설치한다.
 
 ```bash
-cd wiki-kit/vscode-nwiki
+cd vscode-nwiki
 npm install
 npm run install:local
 ```
@@ -61,7 +61,7 @@ Output 채널 `nwiki`에 `nwiki extension activated`가 보이면 로드된 것.
 - `nwiki: New Component` — `components/<Name>.nwiki` 골격 생성 (`props` + `<template>`)
 - `nwiki: Create Missing JSON` — 경로에 빈 `{}` JSON 생성 후 열기 (Quick Fix에서도 호출)
 - `nwiki: Insert Frame Template` / `Insert ProfileTable Template` / `Insert Article Template` — 현재 문서명로 삽입
-- `nwiki: Open Spec Guide` — `wiki-kit/docs/SPEC.nwiki` 열기
+- `nwiki: Open Spec Guide` — `docs/SPEC.nwiki` 열기
 - `nwiki: Build File`
 - `nwiki: Open Build Output`
 - `nwiki: Preview Build Output`
@@ -73,4 +73,4 @@ Output 채널 `nwiki`에 `nwiki extension activated`가 보이면 로드된 것.
 
 문서명 추론 순서: `nwiki.json` → `document()`/`frame()` → 폴더명 → 입력 폴백.
 
-빌드 툴체인은 `npm run compile` 때 `runtime/`으로 동기화된다. 워크스페이스에 wiki-kit이 없어도 문서 폴더만으로 빌드·프리뷰가 된다.
+빌드 툴체인은 `npm run compile` 때 `runtime/`으로 동기화된다. 문서 폴더만 열어도 빌드·프리뷰가 된다.

@@ -13,11 +13,6 @@ from .paint import norm_hex
 # Stem aliases that merge into DesignSystem
 _DESIGN_STEMS = frozenset({"design-system", "designSystem", "DesignSystem"})
 
-# Max nesting for non-DesignSystem JSON (albumList shape)
-# Album JSON with trackInfo → tracks → track object → field needs 4;
-# keep a little headroom for similar shapes.
-_COLLECTION_MAX_DEPTH = 5
-
 # Namespace value: string, HexColor CallExpr, list, or dict
 DataValue = str | CallExpr | list | dict
 
@@ -94,18 +89,17 @@ def normalize_design_entry(key: str, value: Any, *, path: Path) -> DataValue:
 def normalize_collection_entry(
     key: str, value: Any, *, path: Path, depth: int = 0
 ) -> DataValue:
-    """Info/data JSON: string | string[] | object (depth ≤ 5)."""
-    if depth > _COLLECTION_MAX_DEPTH:
-        raise NwikiError(
-            f"JSON {key!r} in {path}: nesting deeper than "
-            f"{_COLLECTION_MAX_DEPTH} is not allowed"
-        )
+    """Info/data JSON: string | bool | string[] | object (arbitrary depth)."""
     if isinstance(value, str):
+        return value
+    if isinstance(value, bool):
         return value
     if isinstance(value, list):
         out: list = []
         for i, item in enumerate(value):
             if isinstance(item, str):
+                out.append(item)
+            elif isinstance(item, bool):
                 out.append(item)
             elif isinstance(item, (list, dict)):
                 out.append(
@@ -116,7 +110,7 @@ def normalize_collection_entry(
             else:
                 raise NwikiError(
                     f"JSON {key!r}[{i}] in {path}: list items must be "
-                    f"string, list, or object (got {type(item).__name__})"
+                    f"string, bool, list, or object (got {type(item).__name__})"
                 )
         return out
     if isinstance(value, dict):
@@ -131,7 +125,7 @@ def normalize_collection_entry(
             )
         return out_d
     raise NwikiError(
-        f"JSON value for {key!r} in {path} must be string, list, or object "
+        f"JSON value for {key!r} in {path} must be string, bool, list, or object "
         f"(got {type(value).__name__})"
     )
 
@@ -242,10 +236,16 @@ def resolve_json_imports(doc: Document) -> Document:
     """
     Load JSON imports into doc.data_namespaces.
     DesignSystem stems → paint schema; other bindings → collection schema.
+    Optional type=/values= annotations are checked against doc.type_decls.
     """
+    import json as _json
+
+    from .type_check import validate_json_root
+
     entry = Path(doc.path) if doc.path else Path(".")
     namespaces: dict[str, dict[str, DataValue]] = {}
     kept_stmts: list[CallStmt] = []
+    types = doc.type_decls
 
     for s in doc.stmts:
         if s.name == "import" and s.args and is_json_import_arg(s.args[0]):
@@ -259,6 +259,29 @@ def resolve_json_imports(doc: Document) -> Document:
                 resolved.stem
             )
             namespaces[ns] = load_json_file(resolved, design=design)
+
+            json_type = s.kwargs.get("json_type")
+            json_values = s.kwargs.get("json_values")
+            as_list = bool(s.kwargs.get("json_type_list"))
+            values_as_list = bool(s.kwargs.get("json_values_list"))
+            if json_type or json_values:
+                if design:
+                    raise NwikiError(
+                        f"JSON import {ns!r}: type=/values= not allowed "
+                        "on DesignSystem"
+                    )
+                raw = _json.loads(resolved.read_text(encoding="utf-8"))
+                validate_json_root(
+                    raw,
+                    type_name=json_type if isinstance(json_type, str) else None,
+                    as_list=as_list,
+                    values_elem=(
+                        json_values if isinstance(json_values, str) else None
+                    ),
+                    values_as_list=values_as_list,
+                    types=types,
+                    path=str(resolved),
+                )
             continue
         kept_stmts.append(s)
 

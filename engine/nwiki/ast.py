@@ -26,6 +26,15 @@ class MemberAccess:
 
 
 @dataclass
+class PathBind:
+    """Attribute path bind: props.a.b / props.a.b? / props.a.b ?? \"default\"."""
+
+    parts: list[str]
+    omit_if_missing: bool = False
+    default: Any = None  # string | number | bool literal
+
+
+@dataclass
 class InterpPart:
     """Part of an interpolated string: literal or expression."""
 
@@ -38,7 +47,19 @@ class InterpString:
     parts: list[InterpPart]
 
 
-AttrValue = Union[str, bool, int, float, EnumRef, CallExpr, InterpString, list, None]
+AttrValue = Union[
+    str,
+    bool,
+    int,
+    float,
+    EnumRef,
+    CallExpr,
+    InterpString,
+    MemberAccess,
+    PathBind,
+    list,
+    None,
+]
 
 
 @dataclass
@@ -62,12 +83,19 @@ class CallStmt:
 
 @dataclass
 class PropDecl:
-    """Component prop: `name: required` | `name: list` | `name: map` | bare optional string."""
+    """Prop/type field: string | string? | [string] | [Type] | Type | { shape }."""
 
     name: str
     optional: bool = False
-    # string | list | map
+    # string | list | object (shaped / named type resolved to fields)
     kind: str = "string"
+    fields: dict[str, "PropDecl"] | None = None
+    # Unresolved named type (`album: Album`)
+    type_ref: str | None = None
+    # List element named type (`tracks: [Track]`); None + kind=list → [string]
+    element_ref: str | None = None
+    # Element shape after resolve (for [Track])
+    element_fields: dict[str, "PropDecl"] | None = None
 
 
 @dataclass
@@ -81,5 +109,9 @@ class Document:
     asset_bindings: dict[str, str] = field(default_factory=dict)
     document_name: str | None = None
     prop_decls: dict[str, PropDecl] = field(default_factory=dict)
+    # top-level `type Name { … }` in this file
+    type_decls: dict[str, PropDecl] = field(default_factory=dict)
     # top-level `stub { album: { title: "…" } }` — standalone preview seeds
     stub_data: dict[str, Any] = field(default_factory=dict)
+    # top-level `<types />` — type declaration file; <template> may be omitted
+    types_only: bool = False

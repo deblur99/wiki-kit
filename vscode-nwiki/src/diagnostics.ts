@@ -62,7 +62,7 @@ export async function diagnose(doc: vscode.TextDocument): Promise<void> {
   let m: RegExpExecArray | null;
   while ((m = tagRe.exec(text))) {
     const name = m[1];
-    if (["script", "template"].includes(name)) continue;
+    if (["script", "template", "types"].includes(name)) continue;
     if (isKnownTag(name) || imported.has(name)) continue;
     const start = doc.positionAt(m.index + (m[0].startsWith("</") ? 2 : 1));
     const end = doc.positionAt(m.index + m[0].length);
@@ -231,7 +231,7 @@ export function requiredAttrDiagnostics(
   while ((m = re.exec(text))) {
     const tag = m[1];
     if (!TAG_ATTR_SPEC[tag]) continue;
-    if (["script", "template"].includes(tag)) continue;
+    if (["script", "template", "types"].includes(tag)) continue;
     const attrBlob = m[2];
     const present = new Set<string>();
     const attrNameRe = /\b([A-Za-z_][\w]*)\s*=/g;
@@ -331,7 +331,7 @@ export function stubDiagnostics(doc: vscode.TextDocument): vscode.Diagnostic[] {
 }
 
 /**
- * required props must appear before bare (optional) props in `props { }`.
+ * required (`string` / Type) props must appear before optional (`string?`) in `props { }`.
  */
 export function propsOrderDiagnostics(
   doc: vscode.TextDocument
@@ -357,7 +357,7 @@ export function propsOrderDiagnostics(
             doc.positionAt(blockStart),
             doc.positionAt(blockStart + m[0].length)
           ),
-          "props: put required (`name: required`) before optional (bare) entries",
+          "props: put required (`name: string`) before optional (`note: string?`)",
           vscode.DiagnosticSeverity.Warning
         );
         d.source = "nwiki";

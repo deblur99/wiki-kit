@@ -11,14 +11,18 @@ export const TAGS = [
   "Comment",
   "Space",
   "br",
+  "YouTube",
   "Box",
   "Grid",
   "Folding",
   "Heading",
   "Quote",
+  "List",
+  "ListItem",
   "Badge",
   "ForEach",
   "template",
+  "types",
 ] as const;
 
 export type TagName = (typeof TAGS)[number];
@@ -46,6 +50,7 @@ export const TAG_ATTR_SPEC: Record<string, Record<string, AttrReq>> = {
     alignment: { kind: "optional" },
     delimiter: { kind: "optional" },
     colSpan: { kind: "optional" },
+    rowSpan: { kind: "optional" },
     nopad: { kind: "optional" },
   },
   Text: {
@@ -55,8 +60,10 @@ export const TAG_ATTR_SPEC: Record<string, Record<string, AttrReq>> = {
     bgColor: { kind: "optional" },
     weight: { kind: "optional" },
     decoration: { kind: "optional" },
+    fontFamily: { kind: "optional" },
     alignment: { kind: "optional" },
     wordBreak: { kind: "optional" },
+    lineHeight: { kind: "optional" },
   },
   TitleText: {
     text: { kind: "required" },
@@ -67,6 +74,7 @@ export const TAG_ATTR_SPEC: Record<string, Record<string, AttrReq>> = {
     src: { kind: "oneOf", group: "imageSrc" },
     width: { kind: "optional" },
     height: { kind: "optional" },
+    scale: { kind: "optional" },
     border: { kind: "optional" },
     shadow: { kind: "optional" },
   },
@@ -78,9 +86,14 @@ export const TAG_ATTR_SPEC: Record<string, Record<string, AttrReq>> = {
   },
   Comment: {
     text: { kind: "optional" },
+    label: { kind: "optional" },
   },
   Space: {},
   br: {},
+  YouTube: {
+    url: { kind: "required" },
+    width: { kind: "optional" },
+  },
   Box: Object.fromEntries(
     [
       "display",
@@ -131,6 +144,8 @@ export const TAG_ATTR_SPEC: Record<string, Record<string, AttrReq>> = {
     toExternal: { kind: "oneOf", group: "linkTarget", required: false },
   },
   Quote: {},
+  List: {},
+  ListItem: {},
   Badge: {
     bgColor: { kind: "optional" },
     borderRadius: { kind: "optional" },
@@ -145,6 +160,7 @@ export const TAG_ATTR_SPEC: Record<string, Record<string, AttrReq>> = {
   },
   script: {},
   template: {},
+  types: {},
 };
 
 /** Attribute names per tag (required → oneOf → optional order). */
@@ -177,6 +193,8 @@ export const ATTR_DOCS: Record<string, string> = {
   color: "전경(글자) 색.",
   delimiter: "칸 구분 기호 제어. 오타 `delimeter` 아님.",
   colSpan: "가로로 합칠 칸 수.",
+  rowSpan:
+    "세로로 합칠 행 수 (나무위키 <|n>). 이어지는 행에서는 해당 열을 빼고 나머지만 출력.",
   nopad: "`true`면 셀 패딩 제거.",
   text: "표시할 문자열 (보간 `${…}` 가능).",
   size: "글자 크기 (`TextSize` / `.step(n)`).",
@@ -186,10 +204,13 @@ export const ATTR_DOCS: Record<string, string> = {
     "`[TextDecoration]` — `.italic`→`''…''` / `.underline`→`__…__` / `.line-through`→`--…--`. 복수 예: `[.line-through, .italic]`.",
   fileName: "위키 파일명 (업로드된 이미지).",
   src: "이미지 URL/경로 (fileName 대안).",
+  scale:
+    "종횡비 (`.fit`→object-fit=contain / `.fill`→object-fit=fill). width·height 동반 필수.",
   toDocument:
     "내부 문서. `./하위`·`../형제`는 document() 기준. 표시≠대상일 때만 label.",
   toExternal: "외부 URL 링크.",
-  label: "Link 표시 문구 (대상과 다를 때만).",
+  label:
+    "Link 표시 문구 (대상과 다를 때만) / Comment 이름 각주 레이블 (`[*레이블 …]`).",
   margin: "바깥 여백 (`Spacing`).",
   padding: "안쪽 여백 (`Spacing`).",
   border: "테두리 일괄 (`Border`). Box·Grid·Image.",
@@ -214,8 +235,11 @@ export const ATTR_DOCS: Record<string, string> = {
   textAlign: "텍스트 정렬 (`.left` / `.center` / `.right` / `.justify`).",
   wordBreak:
     "줄바꿈 규칙 (`.keepAll` / `.breakAll` / `.normal`). Text wiki 래퍼에 `word-break`.",
+  lineHeight:
+    "줄 간격 배수 (예: `1.6`). Text block 래퍼에 `line-height`. 0 이하 금지.",
   fontSize: "CSS font-size (`TextSize` 등).",
-  fontFamily: "글꼴 패밀리 문자열.",
+  fontFamily:
+    "글꼴 집단 (`.serif` / `.sansSerif` / `.monospace` / `.cursive` / `.fantasy` → CSS font-family).",
   styleExtra: "추가 raw CSS (끝에 이어 붙임).",
   title: "접기·문단 제목 문자열.",
   collapsed: "`true`면 `==# … #==` 접힌 문단.",
@@ -229,14 +253,15 @@ const TAG_SUMMARIES: Record<string, string> = {
   Table: "나무위키 표.",
   TableRow: "표 행. 자식은 `TableColumn`만.",
   TableColumn: "표 칸.",
-  Text: "인라인/본문 텍스트. `wordBreak=.keepAll` → 공백 기준 줄바꿈. `bgColor` → 글자폭 배경.",
+  Text: "인라인/본문 텍스트. `fontFamily` 글꼴 집단, `wordBreak=.keepAll`, `lineHeight` 줄간격, `bgColor` 글자폭 배경.",
   TitleText: "강조 제목 텍스트 (`{{{+1 '''…'''}}}`).",
   Image:
-    "파일 이미지. width/height + optional border(`Border`)·shadow(`Shadow`).",
+    "파일 이미지. width/height·scale(`.fit`/`.fill`) + optional border·shadow.",
   Link: "문서·외부 링크. `weight=.bold` → `'''[[…]]'''` (라벨 Text weight와 다름).",
-  Comment: "위키 각주 `[* …]`.",
+  Comment: "위키 각주 `[* …]`; label= → `[*레이블 …]`.",
   Space: "공백 한 칸.",
   br: "`[br]` 줄바꿈.",
+  YouTube: "유튜브 `[youtube(id, width=…)]` 매크로. url에서 ID 추출.",
   Box: "`{{{#!wiki style}}}` 레이아웃 박스. 기본 flex+column·`gap`. `shadow=Shadow(…)`. 전경·텍스트 스타일(`color`/`textAlign`/…)은 Text·TitleText 등 자식에.",
   Grid:
     "격자. cellMinWidth로 좁은 폭 줄바꿈. margin/padding, border, dividerColor+gap, bgColor, width·align.",
@@ -244,11 +269,14 @@ const TAG_SUMMARIES: Record<string, string> = {
   Heading:
     "문단 제목. 루트=`==`, 중첩으로 깊이↑. 있으면 `[목차]`+`[clearfix]` 자동. 링크는 `toDocument`/`toExternal`.",
   Quote: "위키 인용구 (`> …`). 자식: Text·Link·Image·br 등.",
+  List: "불릿 목록. 직속 자식은 `ListItem`만. 위키 ` · 본문`.",
+  ListItem: "목록 항목. `List` 직속 자식만. 중첩 `List` 가능.",
   Badge: "칩 스타일 Box sugar.",
   ForEach:
     "컬렉션 순회. in=배열|객체|인라인[]. key+value 또는 배열 전용 item=. map/filter 없음.",
   script: "컴포넌트 props 맵.",
   template: "마크업 루트.",
+  types: "타입 선언 전용 파일 마커. 있으면 `<template>` 생략 가능.",
 };
 
 /** Built-in tag hover docs (요약 + 필수/택1/선택 구분). */
@@ -396,9 +424,15 @@ export function tagCompletionSnippet(tag: string): string {
   const attrs = [...req, ...reps];
   let tab = 1;
   const parts = attrs.map((a) => `${a}="\${${tab++}}"`);
-  const voidish = ["br", "Space", "Image", "Link", "TitleText", "Badge"].includes(
-    tag
-  );
+  const voidish = [
+    "br",
+    "Space",
+    "Image",
+    "Link",
+    "TitleText",
+    "Badge",
+    "YouTube",
+  ].includes(tag);
   const selfClosingPreferred = [
     "Heading",
     "Text",
@@ -409,6 +443,7 @@ export function tagCompletionSnippet(tag: string): string {
     "br",
     "Space",
     "Badge",
+    "YouTube",
   ].includes(tag);
 
   if (tag === "Grid") {
@@ -420,8 +455,17 @@ export function tagCompletionSnippet(tag: string): string {
   if (tag === "Quote") {
     return `Quote>\n\t$0\n</Quote>`;
   }
+  if (tag === "List") {
+    return `List>\n\t<ListItem>\n\t\t$0\n\t</ListItem>\n</List>`;
+  }
+  if (tag === "ListItem") {
+    return `ListItem>\n\t$0\n</ListItem>`;
+  }
   if (tag === "ForEach") {
     return tagCompletionVariants("ForEach")[0]!.snippet;
+  }
+  if (tag === "Comment") {
+    return 'Comment text="${1}" label="${2}" />';
   }
   if (parts.length === 0) {
     if (selfClosingPreferred || voidish) return `${tag} />`;

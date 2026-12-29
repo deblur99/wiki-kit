@@ -1,0 +1,23 @@
+/* Project-shared types (place next to nwiki.json). */
+
+<types />
+
+type Track {
+  no: string,
+  name: string,
+  titleTrack: string,
+  note: string?,
+}
+
+type Album {
+  section: string,
+  title: string,
+  cover: string,
+  released: string,
+  listen: string,
+  hasVinyl: bool,
+  hasCD: bool,
+  tracks: [Track],
+  after: [string],
+  id: string,
+}

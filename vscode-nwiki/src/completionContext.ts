@@ -353,6 +353,8 @@ export function presentAttrsInOpenTag(prefix: string): Set<string> {
 
 /** Cursor is in an attribute value (after `=` / inside `[…]`), not a new attr name. */
 export function inAttrValuePosition(prefix: string): boolean {
+  // Closed quoted value — ready for the next `attr=` (e.g. after text="…" + space).
+  if (/"[^"]*"\s*$/.test(prefix) || /'[^']*'\s*$/.test(prefix)) return false;
   if (/([A-Za-z_][\w]*)\s*=\s*\[[^\]]*$/.test(prefix)) return true;
   if (/=\s*[-\w.]*$/.test(prefix) || /=\s*$/.test(prefix)) return true;
   return false;

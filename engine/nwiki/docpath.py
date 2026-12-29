@@ -7,8 +7,8 @@ import re
 from .ast import Document
 from .errors import NwikiError
 
-# Document part + namuwiki TOC section anchor (#s-1, #s-2, …)
-_SECTION_ANCHOR = re.compile(r"^(.*)#(s-\d+)$")
+# Document part + namuwiki TOC section anchor (#s-1, #s-3.10.3, …)
+_SECTION_ANCHOR = re.compile(r"^(.*)#(s-\d+(?:\.\d+)*)$")
 
 
 def bind_document_name(doc: Document) -> None:
@@ -41,7 +41,7 @@ def parent_document(name: str) -> str:
 
 def split_section_anchor(path: str) -> tuple[str, str | None]:
     """
-    Split optional `#s-N` suffix from toDocument.
+    Split optional `#s-N` or nested `#s-N.M.K` suffix from toDocument.
     Returns (document_part, anchor_without_hash_or_None).
     Bare `#s-N` → (\"\", \"s-N\"). Invalid `#…` → NwikiError.
     """
@@ -50,8 +50,8 @@ def split_section_anchor(path: str) -> tuple[str, str | None]:
     m = _SECTION_ANCHOR.fullmatch(path)
     if not m:
         raise NwikiError(
-            f"invalid section anchor in toDocument {path!r}; use #s-N "
-            f'(e.g. "문서#s-4" or "#s-4")'
+            f"invalid section anchor in toDocument {path!r}; use #s-N or "
+            f'#s-N.M… (e.g. "문서#s-4", "학부#s-3.10.3", or "#s-4")'
         )
     return m.group(1), m.group(2)
 
